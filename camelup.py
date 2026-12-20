@@ -1,4 +1,4 @@
-import random, copy, math, uuid, hashlib
+import random, copy, math, uuid, hashlib, operator
 # NOTE: the engine is bot-agnostic — no bot imports at module scope. The
 # __main__ demo below imports a few house bots lazily so a bare checkout (no
 # contenders) still runs it.
@@ -8,6 +8,9 @@ num_camels = len(camels)
 num_players = 4
 finish_line = 16
 display_updates = False
+# Turn cap: from this turn on, every action is a roll, so a game always ends
+# (betting and trapping never advance it). Real games take 13-31 turns.
+MAX_TURNS = 400
 
 class GameState:
     def __init__(self, rng=None):
@@ -57,33 +60,6 @@ def player_view(g, player):
 def PlayGame(player0,player1,player2,player3):
     players = [player0.move,player1.move,player2.move,player3.move]
 
-    def action(result,player):
-        if display_updates: print("Player Action: " + str(result))
-        try:
-            if result[0] == 0: #Player wants to move camel
-                MoveCamel(g,player)
-                if display_updates: print("Player " + str(player) + " moved camel")
-            elif result[0] == 1: #Player wants to place trap
-                if g.player_has_placed_trap[player]: MoveTrap(g,result[1],result[2],player)
-                else : PlaceTrap(g,result[1],result[2],player)
-                if display_updates: print("Player " + str(player) + " placed a trap")
-            elif result[0] == 2: #Player wants to make round winner bet
-                PlaceRoundWinnerBet(g,result[1],player)
-                if display_updates: print("Player " + str(player) + " made a round winner bet")
-            elif result[0] == 3: #Player wants to make game winner bet
-                PlaceGameWinnerBet(g,result[1],player)
-                if display_updates: print("Player " + str(player) + " made a game winner bet")
-            elif result[0] == 4: #Player wants to make game loser bet
-                PlaceGameLoserBet(g,result[1],player)
-                if display_updates: print("Player " + str(player) + " made a game loser bet")
-            else:
-                raise ValueError("action code out of bounds: " + str(result))
-        except Exception as err: #Invalid actions fall back to rolling the dice
-            if display_updates: print("Player " + str(player) + " made an invalid move (" + str(err) + "), rolling instead")
-            MoveCamel(g,player)
-        return
-
-
     g = GameState()
     g_round = 0
     while g.active_game:
@@ -92,7 +68,8 @@ def PlayGame(player0,player1,player2,player3):
             result = players[active_player](active_player,player_view(g,active_player))
         except Exception: #Crashing bots roll the dice
             result = [0]
-        action(result,active_player)
+        if display_updates: print("Player Action: " + str(result))
+        apply_action(g,result,active_player,g_round)
         g_round += 1
         if display_updates:
             DisplayGamestate(g)
@@ -101,6 +78,32 @@ def PlayGame(player0,player1,player2,player3):
     if display_updates: print("Winner: " + str(g.game_winner))
     return g.game_winner
 
+
+def _as_int(x):
+    """A bot-supplied number as a plain int. Accepts ints and int-likes such as
+    numpy integers; rejects floats, bools, strings and None, so a payload like
+    [1, 1.0, sq] cannot reach the board as a non-int."""
+    if isinstance(x, bool): raise TypeError("bool is not a valid action value: " + repr(x))
+    return operator.index(x)
+
+def apply_action(g,result,player,turn=0,dice_fn=None):
+    """Apply one bot decision. The single source of truth for every harness
+    (PlayGame, tournament_core, lab/evaluate). Invalid, malformed or crashed
+    decisions fall back to a roll and leave the state untouched first; from
+    turn MAX_TURNS on, every decision is a roll."""
+    if turn < MAX_TURNS:
+        try:
+            code = _as_int(result[0])
+            if code == 1:
+                if g.player_has_placed_trap[player]: MoveTrap(g,result[1],result[2],player)
+                else: PlaceTrap(g,result[1],result[2],player)
+                return
+            if code == 2: PlaceRoundWinnerBet(g,result[1],player); return
+            if code == 3: PlaceGameWinnerBet(g,result[1],player); return
+            if code == 4: PlaceGameLoserBet(g,result[1],player); return
+        except Exception as err: #Invalid actions fall back to rolling the dice
+            if display_updates: print("Player " + str(player) + " made an invalid move (" + str(err) + "), rolling instead")
+    MoveCamel(g,player,dice_fn)
 
 def MoveCamel(g,player,dice_fn=None):
     if (sum(g.camel_yet_to_move) <= 0):
@@ -143,6 +146,7 @@ def MoveCamel(g,player,dice_fn=None):
     return True
     
 def PlaceTrap(g,trap_type,trap_place,player):
+    trap_type, trap_place = _as_int(trap_type), _as_int(trap_place)
     if trap_type not in (-1,1): raise ValueError(str(player) + ' tried to place a trap with an invalid type: ' + str(trap_type))
     if trap_place < 1 or trap_place > len(g.trap_track) - 2: raise ValueError(str(player) + ' tried to place a trap out of bounds: ' + str(trap_place)) #Space 0 and the track edges are off limits
     if len(g.camel_track[trap_place]) != 0: raise ValueError(str(player) + ' tried to place a trap on top of camels')
@@ -155,12 +159,19 @@ def PlaceTrap(g,trap_type,trap_place,player):
 def MoveTrap(g,trap_type,trap_place,player):
         #[curr_pos,stack] = [(ix,iy) for ix, row in enumerate(g.camel_track) for iy, i in enumerate(row) if i == camel_index][0] #Find distance, check for traps
     [curr_pos] = [y for y, row in enumerate(g.trap_track) if (row[1] if 0 < len(row) else None) == player]
-    g.trap_track[curr_pos] = []
+    old_trap = g.trap_track[curr_pos]
+    g.trap_track[curr_pos] = [] #Lift the old trap so the new one may neighbour its square
     g.player_has_placed_trap[player] = False
-    PlaceTrap(g,trap_type,trap_place,player)
+    try:
+        PlaceTrap(g,trap_type,trap_place,player)
+    except Exception: #Invalid target: put the old trap back before the fallback roll
+        g.trap_track[curr_pos] = old_trap
+        g.player_has_placed_trap[player] = True
+        raise
     return True
 
 def PlaceGameWinnerBet(g,camel,player):
+    camel = _as_int(camel)
     if camel not in g.camels: raise ValueError(str(player) + ' tried to make a game winner bet on an invalid camel: ' + str(camel))
     #Check to see if they are betting on a camel they've already bet on
     for i in range(0,len(g.player_game_bets[player])):
@@ -171,6 +182,7 @@ def PlaceGameWinnerBet(g,camel,player):
     return True
 
 def PlaceGameLoserBet(g,camel,player):
+    camel = _as_int(camel)
     if camel not in g.camels: raise ValueError(str(player) + ' tried to make a game loser bet on an invalid camel: ' + str(camel))
     #Check to see if they are betting on a camel they've already bet on
     for i in range(0,len(g.player_game_bets[player])):
@@ -181,6 +193,7 @@ def PlaceGameLoserBet(g,camel,player):
     return True
 
 def PlaceRoundWinnerBet(g,camel,player):
+    camel = _as_int(camel)
     if camel not in g.camels: raise ValueError(str(player) + ' tried to make a round bet on an invalid camel: ' + str(camel))
     g.round_bets.append([camel,player])
     return True
