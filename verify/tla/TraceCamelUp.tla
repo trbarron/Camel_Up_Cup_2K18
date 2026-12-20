@@ -49,11 +49,18 @@ TraceInit ==
   /\ ti \in 1..Len(Traces) /\ tj = 1
   /\ Matches(Traces[ti][1])
   /\ lastAct = "init" /\ lastCamel = <<>>
-  /\ IsStartTrack(track)                     \* the engine's start is a legal start
-  /\ traps = [s \in Squares |-> NoTrap] /\ hasTrap = [p \in Players |-> FALSE]
-  /\ roundBets = <<>> /\ winBets = <<>> /\ loseBets = <<>>
-  /\ money = [p \in Players |-> StartMoney] /\ yet = Camels
-  /\ active /\ turn = 0 /\ turns = 0 /\ winners = {}
+
+\* The engine's start must be a legal start. This is an INVARIANT, not part of
+\* TraceInit: a TraceInit conjunct that fails yields no initial state for that
+\* trace, so TLC would drop the game and still report success (a corrupted
+\* GameState() in every game gave "0 distinct states ... No error").
+StartLegal ==
+  tj = 1 =>
+    /\ IsStartTrack(track)
+    /\ traps = [s \in Squares |-> NoTrap] /\ hasTrap = [p \in Players |-> FALSE]
+    /\ roundBets = <<>> /\ winBets = <<>> /\ loseBets = <<>>
+    /\ money = [p \in Players |-> StartMoney] /\ yet = Camels
+    /\ active /\ turn = 0 /\ turns = 0 /\ winners = {}
 
 TraceNext ==
   \/ /\ tj < Len(Traces[ti])

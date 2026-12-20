@@ -14,3 +14,8 @@ verify/.tools/
 verify/tla/states/
 verify/tla/*_TTrace_*
 verify/tla/TraceData.tla
+
+# Mutation testing (mutmut / mutation-agent)
+mutants/
+.mutation_agent_cache/
+.venv/

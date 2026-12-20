@@ -28,6 +28,7 @@ trace validation.
 | 2. Trace validation | `trace_gen.py` plays chaos games (legal plus well-typed illegal moves, and about 10% stalling games that never roll) through `camelup.apply_action`. `TraceCamelUp.tla` must reproduce every step, and the step must be the one the spec says the attempted move produces (two-way: the engine may not reject a move the spec accepts) | Real constants (5 camels, 4 seats, finish 16, 29 squares), except a turn cap of 60 instead of 400 so stalling games stay short |
 | 3. Mutation self-test | 11 seeded spec bugs. Each must break stage 2 (`no_turn_cap` must also break `MC_Live`) | Shows that the checks really exercise -1 stacking, payouts, trap rules, the fallback path and the cap |
 | 4. Fuzzing (`fuzz_engine.py`) | What the spec leaves out: payload types, the real 400-turn cap, and `run_game` against hostile bots | |
+| 5. Engine mutation testing (`uv run mutation-agent --no-llm`, ~15 min) | mutmut mutates `camelup.py` and runs `tests/test_engine.py`: stages 2 and 4 in-process, plus unit tests for what the spec cannot see | Shows the checks have teeth against engine bugs, not only spec bugs |
 
 `expectations.txt` lists the expected result of each check. A `fail` line is
 either a mutant (which must be killed) or a known finding. Today there are
@@ -73,3 +74,48 @@ after the change.
 
 The engine fixes reach the live Cup only after a Lambda redeploy
 (`lambda/deploy.sh` bundles `camelup.py` and `tournament_core.py`).
+
+## Engine mutation testing (2026-12-19)
+
+Stage 3 mutates the spec. Stage 5 mutates the engine, using
+[mutation-agent](https://github.com/trbarron/mutation-agent) (mutmut 3.10, pinned in
+`uv.lock`; settings in `pyproject.toml`). `tests/test_engine.py` runs trace
+validation (60 games, seed 7, `CAMELUP_TRACE_GAMES` / `CAMELUP_TRACE_SEED`)
+and the fuzz checks in-process, so every engine mutant is replayed against
+the spec. Reports land in `.mutation_agent_cache/runs/`.
+
+First run: 430 of 725 mutants killed, 149 survived. The display code and
+`PlayGame` (142) have no tests by design.
+
+- **F4. Trace validation passed vacuously on a bad start.** `TraceInit`
+  required a legal start. A trace whose first state broke that rule had no
+  initial state, so TLC skipped the game and still reported "No error has
+  been found". Mutants that started every game with 3 coins, a trap flag
+  set, a camel already moved, or `active_game = False` (no game played at
+  all) passed with "0 distinct states". Production runs were not affected:
+  every clean trace was checked. Fix: the start rules are now the
+  `StartLegal` invariant, and `run.validate_trace` fails unless TLC checked
+  every recorded state. `run.py` also parsed the state count from a progress
+  line rather than the final summary.
+- **Gaps the spec cannot see, now unit-tested.** The spec allows any die
+  in 1..3 and any start in 0..2, so it accepted a die that never showed 1 and
+  starts that never used square 0. It also never looks at `player_view`
+  (opponents' bets were leakable and a shallow copy let bots write to the
+  real game), or at the scripted-dice path that `lab/evaluate.py` relies
+  on. Also covered: the 3rd and 4th correct game-winner bets (pay 3, 1),
+  which the chaos games rarely reach.
+
+Second run: 468 killed, 111 survived, and every survivor is equivalent:
+
+| Survivors | Why no test can kill them |
+|---:|---|
+| 71 | Text of `ValueError`/`TypeError` messages. `apply_action` catches any exception and rolls |
+| 9 | Return values of engine functions. No caller reads them |
+| 6 | `EndOfRound` sets `g.camel_bet_values`, which nothing reads (dead state) |
+| 6 | `range(0, n)` becomes `range(n)` |
+| 6 | Game-bet payouts past the 4th correct bet. Each player may back a camel only once, so a camel can have at most 4 bets |
+| 13 | Unreachable or no-op: falsy `None` vs `False`, the unused `stack` variable in `MoveCamel`, trap rows always of length 2, square 28 never holds a camel, the "no camel left to move" branch, `apply_action`'s default `turn`, `copy` vs `deepcopy` of a list of ints, `game_winner` before the game ends |
+
+Rerun after any engine change and compare against this table. To have
+Codex triage survivors and propose tests, see the mutation-agent README.
+`MUTATION_HINTS.md` is its hints file.

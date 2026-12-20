@@ -79,25 +79,42 @@ def ensure_jar():
         sys.exit(f"{JAR} sha256 {digest} != pinned {JAR_SHA256}; delete it to re-download.")
 
 
-def tlc(java, srcdir, module, cfg):
+def tlc(java, srcdir, module, cfg, workers="auto"):
     # Run in a scratch copy: TLC drops *_TTrace_* files next to the spec on errors.
     meta = tempfile.mkdtemp(prefix="tlc-")
     workdir = os.path.join(meta, "spec")
     shutil.copytree(srcdir, workdir, ignore=shutil.ignore_patterns("*_TTrace_*", "states"))
     try:
         out = subprocess.run(
-            [java, "-XX:+UseParallelGC", "-cp", JAR, "tlc2.TLC", "-workers", "auto",
+            [java, "-XX:+UseParallelGC", "-cp", JAR, "tlc2.TLC", "-workers", str(workers),
              "-config", cfg + ".cfg", "-metadir", meta, module + ".tla"],
             cwd=workdir, capture_output=True, text=True).stdout
     finally:
         shutil.rmtree(meta, ignore_errors=True)
     if "Model checking completed. No error has been found." in out:
-        m = re.search(r"([\d,]+) distinct states found", out)
-        return "pass", f"{m.group(1) if m else '?'} distinct states", out
+        n = distinct_states(out)
+        return "pass", f"{n if n is not None else '?'} distinct states", out
     if "Parsing or semantic analysis failed" in out or "Could not find or load main class" in out:
         return "error", "TLC could not run the spec (parse/semantic error)", out
     errors = [l for l in out.splitlines() if l.startswith("Error")]
     return "fail", (errors[0] if errors else out.strip().splitlines()[-1]), out
+
+
+def distinct_states(out):
+    # The final summary reads "N distinct states found, M states left"; progress
+    # lines read "N distinct states found (R ds/min)" and must not match.
+    m = re.search(r"([\d,]+) distinct states found, ", out)
+    return int(m.group(1).replace(",", "")) if m else None
+
+
+def validate_trace(java, workdir, n_states, workers="auto"):
+    """TLC replay of workdir/TraceData.tla. A trace TLC never starts is skipped
+    without an error, so a pass must also have checked every recorded state."""
+    got, detail, out = tlc(java, workdir, "TraceCamelUp", "TraceCamelUp", workers)
+    checked = distinct_states(out)
+    if got == "pass" and checked != n_states:
+        return "fail", f"only {checked} of {n_states} trace states checked: a trace was skipped", out
+    return got, detail, out
 
 
 def load_expectations():
@@ -157,7 +174,8 @@ def main():
                 shutil.copy(os.path.join(TLA, f), work)
         with open(os.path.join(work, "TraceData.tla"), "w") as fh:
             fh.write(gen.stdout)
-        got, detail, out = tlc(java, work, "TraceCamelUp", "TraceCamelUp")
+        n_states = int(re.search(r"(\d+) states", gen.stderr).group(1))
+        got, detail, out = validate_trace(java, work, n_states)
         record("trace", got, gen.stderr.strip() + "; " + detail, out)
 
         if not args.fast:
@@ -172,7 +190,7 @@ def main():
                 with open(os.path.join(work, "CamelUp.tla"), "w") as fh:
                     fh.write(pristine.replace(old, new))
                 if killer == "trace":
-                    got, detail, _ = tlc(java, work, "TraceCamelUp", "TraceCamelUp")
+                    got, detail, _ = validate_trace(java, work, n_states)
                 else:
                     got, detail, _ = tlc(java, work, "CamelUp", killer)
                 record(key, got, ("killed: " + detail) if got == "fail" else "SURVIVED: check misses this rule")
