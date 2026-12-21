@@ -1,0 +1,7 @@
+- The engine is `camelup.py`; `verify/` is its oracle. `tests/test_engine.py` replays chaos games against the TLA+ spec (`TraceCamelUp.tla`) and runs `verify/fuzz_engine.py`.
+- Prefer small deterministic unit tests: build `camelup.GameState(rng=random.Random(k))`, set `camel_track`, `trap_track`, `round_bets`, `player_money_values` directly, then call the engine function under test.
+- Drive dice with `MoveCamel(g, player, dice_fn=lambda g: (camel, distance))` instead of seeding the global RNG.
+- Game bets are salted hashes: build them with `hash_bet(str(camel))`, read them with `check_bet`.
+- Rules are in `verify/GAME_MODEL.md`. A -1 trap moves the unit back one square and slides it UNDER the stack there; round bets pay 5/3/2/0 to first-place backers and 1/1/1/0 to second-place backers in bet order, -1 otherwise; game bets pay 8/5/3/1/1... in bet order, -1 if wrong.
+- `display_updates` printing and `DisplayGamestate`/`DisplayTrackState` are debug output, not contract.
+- Never call `PlayGame` with real bots or import `bots.contenders`; no network, no sleeping.

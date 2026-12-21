@@ -12,11 +12,7 @@ import random
 import time
 from collections import defaultdict
 
-from camelup import (
-    GameState, player_view,
-    MoveCamel, PlaceTrap, MoveTrap,
-    PlaceRoundWinnerBet, PlaceGameWinnerBet, PlaceGameLoserBet,
-)
+from camelup import GameState, player_view, apply_action
 
 ACTION_MAP = {0: "roll", 1: "trap", 2: "round_bet", 3: "game_win", 4: "game_lose"}
 
@@ -125,27 +121,6 @@ def init_stats(names):
 
 # ── Game execution ─────────────────────────────────────────────────────────────
 
-def _take_action(result, seat, g):
-    """Apply a player decision to the live game state. Falls back to roll on error."""
-    try:
-        code = result[0]
-        if code == 0:
-            MoveCamel(g, seat)
-        elif code == 1:
-            fn = MoveTrap if g.player_has_placed_trap[seat] else PlaceTrap
-            fn(g, result[1], result[2], seat)
-        elif code == 2:
-            PlaceRoundWinnerBet(g, result[1], seat)
-        elif code == 3:
-            PlaceGameWinnerBet(g, result[1], seat)
-        elif code == 4:
-            PlaceGameLoserBet(g, result[1], seat)
-        else:
-            MoveCamel(g, seat)
-    except Exception:
-        MoveCamel(g, seat)
-
-
 def run_game(bots, names, stats, seat_stats, profile_name=None, game_log=None):
     """
     Play one complete game. Updates `stats` and `seat_stats` in place.
@@ -191,9 +166,13 @@ def run_game(bots, names, stats, seat_stats, profile_name=None, game_log=None):
             ms     = (time.perf_counter() - t0) * 1000
 
         stats[name]["times_ms"].append(ms)
-        stats[name]["actions"][ACTION_MAP.get(result[0], "unknown")] += 1
+        try:
+            kind = ACTION_MAP.get(result[0], "unknown")
+        except Exception:  # malformed payload ([], None, [[0]], ...): rolled below
+            kind = "unknown"
+        stats[name]["actions"][kind] += 1
 
-        _take_action(result, seat, g)
+        apply_action(g, result, seat, turn)
         turn += 1
 
     max_coins = max(g.player_money_values)

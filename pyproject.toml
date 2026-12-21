@@ -1,0 +1,34 @@
+# Dev tooling only. The engine and bots stay dependency-free; the Lambda
+# bundle (lambda/deploy.sh) does not read this file.
+[project]
+name = "camel-up-cup"
+version = "0.0.0"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+norecursedirs = ["mutants", ".mutation_agent_cache"]
+
+# Mutation testing of the engine against verify/ (see tests/test_engine.py).
+[tool.mutmut]
+source_paths = ["camelup.py"]
+pytest_add_cli_args_test_selection = ["tests/"]
+also_copy = ["verify/", "tournament_core.py", "playerinterface.py", "bots/"]
+on_dependency_change = "rerun"
+# Each mutant that reaches the engine runs TLC (~1.5 cores at -workers 1).
+max_children = 8
+do_not_mutate_patterns = ['^\s*print\(', '^\s*if display_updates\s*:']
+
+[tool.mutation_agent]
+test_file = "tests/test_engine.py"
+base_branch = "master"
+hints_file = "verify/MUTATION_HINTS.md"
+
+[tool.uv.sources]
+mutation-agent = { git = "https://github.com/trbarron/mutation-agent.git", rev = "2d2e77b3d7a0663034fffcabe5fd4e453488c66a" }
+
+[dependency-groups]
+dev = [
+    "mutation-agent",
+]

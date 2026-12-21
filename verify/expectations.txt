@@ -1,0 +1,16 @@
+# Expected outcome per check: pass | fail. Unlisted checks default to pass.
+# A `fail` line is either a mutant (must be killed) or a KNOWN FINDING. When
+# a finding is fixed the loop reports a mismatch; flip it to `pass`.
+#
+# Fixed 2026-12-11 (camelup.apply_action / MoveTrap / MAX_TURNS):
+#   F1 invalid MoveTrap deleted the player's own trap  -> MC_Board TrapNotLostMidRound
+#   F2 float/bool payloads corrupted or crashed games  -> fuzz:malformed_actions, fuzz:run_game_survives
+#   F3 no turn cap; non-rolling bots stalled forever   -> tlc:MC_Live (Termination), fuzz:bounded_game
+tlc:MC_Board            pass
+tlc:MC_Bets             pass
+tlc:MC_Live             pass
+trace                   pass
+mutant:*                fail   # every seeded spec bug must be killed
+fuzz:malformed_actions  pass
+fuzz:bounded_game       pass
+fuzz:run_game_survives  pass

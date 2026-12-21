@@ -8,3 +8,14 @@ bots/contenders/
 
 # Scratch experiment harnesses, sweeps, generated data, and run logs.
 lab/
+
+# verify/ (TLA+ loop): downloaded TLC jar
+verify/.tools/
+verify/tla/states/
+verify/tla/*_TTrace_*
+verify/tla/TraceData.tla
+
+# Mutation testing (mutmut / mutation-agent)
+mutants/
+.mutation_agent_cache/
+.venv/
