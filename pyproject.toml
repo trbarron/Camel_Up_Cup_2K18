@@ -14,7 +14,7 @@ norecursedirs = ["mutants", ".mutation_agent_cache"]
 [tool.mutmut]
 source_paths = ["camelup.py"]
 pytest_add_cli_args_test_selection = ["tests/"]
-also_copy = ["verify/", "tournament_core.py", "playerinterface.py", "bots/"]
+also_copy = ["verify/", "tournament_core.py", "playerinterface.py", "bots/", "lambda/"]
 on_dependency_change = "rerun"
 # Each mutant that reaches the engine runs TLC (~1.5 cores at -workers 1).
 max_children = 8

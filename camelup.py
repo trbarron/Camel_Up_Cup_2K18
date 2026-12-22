@@ -3,7 +3,7 @@ import random, copy, math, uuid, hashlib, operator
 # __main__ demo below imports a few house bots lazily so a bare checkout (no
 # contenders) still runs it.
 
-camels = [0,1,2,3,4]
+camels = (0,1,2,3,4)
 num_camels = len(camels)
 num_players = 4
 finish_line = 16
@@ -14,7 +14,9 @@ MAX_TURNS = 400
 
 class GameState:
     def __init__(self, rng=None):
-        rng = rng or random
+        # Private per-game RNG: never reads global `random`, so a bot calling
+        # random.seed() inside move() cannot predict or steer dice rolls.
+        self._rng = rng if rng is not None else random.Random()
         self.camel_track = [[] for i in range(29)]
         self.trap_track = [[] for i in range(29)] #entry of the form [trap_type (-1,1), player]
         self.player_has_placed_trap = [False,False,False,False]
@@ -26,12 +28,12 @@ class GameState:
         self.camel_yet_to_move = [True,True,True,True,True]
         self.active_game = True
         self.game_winner = []
-        self.camels = camels
+        self.camels = list(camels)
         
-        initial_camels = copy.deepcopy(camels)
+        initial_camels = list(camels)
         for _ in range(0,num_camels):
-                index = rng.randint(0,len(initial_camels)-1)
-                distance = rng.randint(0,2)
+                index = self._rng.randint(0,len(initial_camels)-1)
+                distance = self._rng.randint(0,2)
                 self.camel_track[distance].append(initial_camels[index])
                 initial_camels.remove(initial_camels[index])
 
@@ -48,8 +50,14 @@ def player_view(g, player):
     Opponents' game-level bets are hidden information: their entries keep
     who placed them (public) but the camel choice is redacted to None, so
     bots cannot read or brute-force other players' bets. A player's own
-    bets stay intact (hashed; decode them with check_bet)."""
-    v = copy.deepcopy(g)
+    bets stay intact (hashed; decode them with check_bet). The game's
+    private RNG is stripped so bots cannot inspect or mutate dice state."""
+    rng = getattr(g, "_rng", None)
+    g._rng = None
+    try:
+        v = copy.deepcopy(g)
+    finally:
+        g._rng = rng
     v.game_winner_bets = [[b[0] if b[1] == player else None, b[1]] for b in g.game_winner_bets]
     v.game_loser_bets = [[b[0] if b[1] == player else None, b[1]] for b in g.game_loser_bets]
     v.player_game_bets = [bets if pl == player else [None] * len(bets)
@@ -80,11 +88,14 @@ def PlayGame(player0,player1,player2,player3):
 
 
 def _as_int(x):
-    """A bot-supplied number as a plain int. Accepts ints and int-likes such as
-    numpy integers; rejects floats, bools, strings and None, so a payload like
-    [1, 1.0, sq] cannot reach the board as a non-int."""
+    """A bot-supplied number as a plain int. Accepts exact ints and numpy
+    integer scalars; rejects floats, bools, strings, None, and custom objects
+    (including int subclasses and custom __index__) so untrusted code cannot
+    execute inside apply_action after a bot's move timer ends."""
+    if type(x) is int: return x
     if isinstance(x, bool): raise TypeError("bool is not a valid action value: " + repr(x))
-    return operator.index(x)
+    if type(x).__module__ == "numpy": return operator.index(x)
+    raise TypeError("action value must be int, got " + type(x).__name__)
 
 def apply_action(g,result,player,turn=0,dice_fn=None):
     """Apply one bot decision. The single source of truth for every harness
@@ -93,14 +104,16 @@ def apply_action(g,result,player,turn=0,dice_fn=None):
     turn MAX_TURNS on, every decision is a roll."""
     if turn < MAX_TURNS:
         try:
+            if type(result) not in (list, tuple) or not (1 <= len(result) <= 3):
+                raise TypeError("action must be a list or tuple of length 1..3")
             code = _as_int(result[0])
-            if code == 1:
+            if code == 1 and len(result) == 3:
                 if g.player_has_placed_trap[player]: MoveTrap(g,result[1],result[2],player)
                 else: PlaceTrap(g,result[1],result[2],player)
                 return
-            if code == 2: PlaceRoundWinnerBet(g,result[1],player); return
-            if code == 3: PlaceGameWinnerBet(g,result[1],player); return
-            if code == 4: PlaceGameLoserBet(g,result[1],player); return
+            if code == 2 and len(result) == 2: PlaceRoundWinnerBet(g,result[1],player); return
+            if code == 3 and len(result) == 2: PlaceGameWinnerBet(g,result[1],player); return
+            if code == 4 and len(result) == 2: PlaceGameLoserBet(g,result[1],player); return
         except Exception as err: #Invalid actions fall back to rolling the dice
             if display_updates: print("Player " + str(player) + " made an invalid move (" + str(err) + "), rolling instead")
     MoveCamel(g,player,dice_fn)
@@ -113,11 +126,14 @@ def MoveCamel(g,player,dice_fn=None):
     if dice_fn is not None: #Scripted dice (evaluate.py common-random-numbers harness)
         camel_index, distance = dice_fn(g)
     else:
+        rng = getattr(g, "_rng", None)
+        if rng is None:
+            rng = random.Random()
         selected_camel = False         #Select camel to move
         while not selected_camel:
-            camel_index = random.randint(0,num_camels - 1)
+            camel_index = rng.randint(0,num_camels - 1)
             selected_camel = g.camel_yet_to_move[camel_index]
-        distance = random.randint(1,3)
+        distance = rng.randint(1,3)
     g.camel_yet_to_move[camel_index] = False #Remove camel from pool
     [curr_pos,found_y_pos] = [(ix,iy) for ix, row in enumerate(g.camel_track) for iy, i in enumerate(row) if i == camel_index][0] #Find distance, check for traps
     stack = len(g.camel_track[curr_pos])-found_y_pos

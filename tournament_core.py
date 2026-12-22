@@ -121,18 +121,21 @@ def init_stats(names):
 
 # ── Game execution ─────────────────────────────────────────────────────────────
 
-def run_game(bots, names, stats, seat_stats, profile_name=None, game_log=None):
+def run_game(bots, names, stats, seat_stats, profile_name=None, game_log=None, rng=None):
     """
     Play one complete game. Updates `stats` and `seat_stats` in place.
     Returns (list[winner_name], num_turns). If `game_log` is a list, appends
     [[name, coins] x4 seats] for rating systems that need full results.
+    Uses a private RNG so bots calling random.seed() cannot influence seating
+    or dice rolls.
     """
+    game_rng = rng if rng is not None else random.Random()
     n = len(bots)
-    idx        = random.sample(range(n), 4) if n >= 4 else [random.randrange(n) for _ in range(4)]
+    idx        = game_rng.sample(range(n), 4) if n >= 4 else [game_rng.randrange(n) for _ in range(4)]
     game_bots  = [bots[i]  for i in idx]
     game_names = [names[i] for i in idx]
 
-    g    = GameState()
+    g    = GameState(rng=random.Random(game_rng.getrandbits(64)))
     turn = 0
 
     while g.active_game:
@@ -166,10 +169,11 @@ def run_game(bots, names, stats, seat_stats, profile_name=None, game_log=None):
             ms     = (time.perf_counter() - t0) * 1000
 
         stats[name]["times_ms"].append(ms)
-        try:
-            kind = ACTION_MAP.get(result[0], "unknown")
-        except Exception:  # malformed payload ([], None, [[0]], ...): rolled below
-            kind = "unknown"
+        kind = (
+            ACTION_MAP.get(result[0], "unknown")
+            if type(result) in (list, tuple) and result and type(result[0]) is int
+            else "unknown"
+        )
         stats[name]["actions"][kind] += 1
 
         apply_action(g, result, seat, turn)

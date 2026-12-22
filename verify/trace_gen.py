@@ -75,8 +75,7 @@ def snapshot(g, turn, move=(-1, 0, 0)):
 
 def play(rng):
     stall = rng.random() < 0.1
-    random.seed(rng.random())  # engine dice use the global RNG
-    g = GameState()
+    g = GameState(rng=random.Random(rng.getrandbits(64)))
     states = [snapshot(g, 0)]
     turn = 0
     while g.active_game:

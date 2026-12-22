@@ -31,14 +31,16 @@ BANNED_NAMES = {
 SAFE_BUILTIN_NAMES = [
     "abs", "all", "any", "bin", "bool", "bytearray", "bytes", "callable",
     "chr", "classmethod", "complex", "dict", "divmod", "enumerate", "filter",
-    "float", "format", "frozenset", "getattr", "hasattr", "hash", "hex",
+    "float", "format", "frozenset", "hash", "hex",
     "id", "int", "isinstance", "issubclass", "iter", "len", "list", "map",
     "max", "min", "next", "object", "oct", "ord", "pow", "print", "property",
-    "range", "repr", "reversed", "round", "set", "setattr", "slice", "sorted",
+    "range", "repr", "reversed", "round", "set", "slice", "sorted",
     "staticmethod", "str", "sum", "super", "tuple", "type", "zip",
-    # Exceptions bots legitimately raise/catch.
-    "ArithmeticError", "AssertionError", "AttributeError", "BaseException",
-    "Exception", "GeneratorExit", "IndexError", "KeyError", "KeyboardInterrupt",
+    # Exceptions bots legitimately raise/catch. BaseException / KeyboardInterrupt /
+    # GeneratorExit are deliberately omitted so a bot cannot swallow MoveTimeout
+    # or bypass `except Exception` in the runner.
+    "ArithmeticError", "AssertionError", "AttributeError",
+    "Exception", "IndexError", "KeyError",
     "LookupError", "NameError", "NotImplementedError", "OverflowError",
     "RecursionError", "RuntimeError", "StopIteration", "TypeError",
     "ValueError", "ZeroDivisionError",
@@ -50,8 +52,93 @@ class BotValidationError(Exception):
     """Submitted code failed static validation. str() is the human reason."""
 
 
-class MoveTimeout(Exception):
-    """A bot exceeded the per-move time limit."""
+class MoveTimeout(BaseException):
+    """A bot exceeded the per-move time limit.
+
+    Inherits from BaseException (not Exception) so `except Exception:` inside a
+    bot cannot swallow the alarm.
+    """
+
+
+def _is_dunder_name(name):
+    return not isinstance(name, str) or (name.startswith("__") and name.endswith("__"))
+
+
+def _guarded_getattr(obj, name, *default):
+    if _is_dunder_name(name):
+        raise AttributeError(f"dunder attribute access ({name!r}) is not allowed")
+    return _builtins.getattr(obj, name, *default)
+
+
+def _guarded_hasattr(obj, name):
+    if _is_dunder_name(name):
+        return False
+    return _builtins.hasattr(obj, name)
+
+
+def _guarded_setattr(obj, name, value):
+    if _is_dunder_name(name):
+        raise AttributeError(f"dunder attribute access ({name!r}) is not allowed")
+    return _builtins.setattr(obj, name, value)
+
+
+class _ReadOnlyModule:
+    """Immutable view over a game module so bots can call helpers without
+    mutating live engine globals or monkey-patching shared classes."""
+
+    def __init__(self, mod_name, exports):
+        object.__setattr__(self, "_mod_name", mod_name)
+        object.__setattr__(self, "_exports", dict(exports))
+
+    def __getattr__(self, name):
+        exports = object.__getattribute__(self, "_exports")
+        if name in exports:
+            return exports[name]
+        raise AttributeError(
+            f"module '{object.__getattribute__(self, '_mod_name')}' has no attribute '{name}'"
+        )
+
+    def __setattr__(self, name, value):
+        raise AttributeError(
+            f"module '{object.__getattribute__(self, '_mod_name')}' is read-only"
+        )
+
+    def __delattr__(self, name):
+        raise AttributeError(
+            f"module '{object.__getattribute__(self, '_mod_name')}' is read-only"
+        )
+
+
+def _safe_camelup_proxy():
+    import camelup as _c
+    return _ReadOnlyModule("camelup", {
+        "camels": tuple(_c.camels),
+        "num_camels": _c.num_camels,
+        "num_players": _c.num_players,
+        "finish_line": _c.finish_line,
+        "MAX_TURNS": _c.MAX_TURNS,
+        "GameState": _c.GameState,
+        "PlayerInterface": _c.PlayerInterface,
+        "MoveCamel": _c.MoveCamel,
+        "PlaceTrap": _c.PlaceTrap,
+        "MoveTrap": _c.MoveTrap,
+        "PlaceRoundWinnerBet": _c.PlaceRoundWinnerBet,
+        "PlaceGameWinnerBet": _c.PlaceGameWinnerBet,
+        "PlaceGameLoserBet": _c.PlaceGameLoserBet,
+        "EndOfRound": _c.EndOfRound,
+        "EndOfGame": _c.EndOfGame,
+        "FindCamelInNthPlace": _c.FindCamelInNthPlace,
+        "hash_bet": _c.hash_bet,
+        "check_bet": _c.check_bet,
+    })
+
+
+def _safe_playerinterface_proxy():
+    class _BotPlayerInterface:
+        def move(self):
+            raise NotImplementedError("Should have implemented this")
+
+    return _ReadOnlyModule("playerinterface", {"PlayerInterface": _BotPlayerInterface})
 
 
 def validate_bot_source(code, expected_class=None):
@@ -113,12 +200,27 @@ def load_bot_class(code, class_name):
     Exec validated source in a restricted namespace and return the bot class.
     Raises BotValidationError if execution fails or the class is missing.
     """
+    camelup_proxy = _safe_camelup_proxy()
+    pi_proxy = _safe_playerinterface_proxy()
+
     def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
-        if level != 0 or name.split(".")[0] not in ALLOWED_IMPORTS:
+        root = name.split(".")[0]
+        if level != 0 or root not in ALLOWED_IMPORTS:
             raise ImportError(f"import of '{name}' is not allowed")
+        if root == "camelup":
+            if name != "camelup":
+                raise ImportError(f"import of '{name}' is not allowed")
+            return camelup_proxy
+        if root == "playerinterface":
+            if name != "playerinterface":
+                raise ImportError(f"import of '{name}' is not allowed")
+            return pi_proxy
         return _builtins.__import__(name, globals, locals, fromlist, level)
 
     safe_builtins = {n: getattr(_builtins, n) for n in SAFE_BUILTIN_NAMES if hasattr(_builtins, n)}
+    safe_builtins["getattr"] = _guarded_getattr
+    safe_builtins["hasattr"] = _guarded_hasattr
+    safe_builtins["setattr"] = _guarded_setattr
     safe_builtins["__import__"] = guarded_import
     safe_builtins["__build_class__"] = _builtins.__build_class__
 
@@ -135,10 +237,23 @@ def load_bot_class(code, class_name):
     return cls
 
 
+def _sanitize_action(result):
+    """Materialize a plain list of exact ints while still under the move timer,
+    preventing hostile __index__/__len__ objects or huge lists from escaping
+    into apply_action."""
+    if type(result) not in (list, tuple):
+        return [0]
+    if not (1 <= len(result) <= 3):
+        return [0]
+    if not all(type(x) is int for x in result):
+        return [0]
+    return list(result)
+
+
 class TimedBot:
     """
     Wraps a bot class with a per-move SIGALRM wall-clock limit. run_game
-    treats the raised MoveTimeout like any bot crash (falls back to a roll);
+    treats raised Exceptions like any bot crash (falls back to a roll);
     the handler checks .timeouts afterwards to disqualify the bot.
     """
 
@@ -148,16 +263,32 @@ class TimedBot:
         self.timeouts = 0
 
     def move(self, player, g):
+        timed_out = False
+
         def _on_alarm(signum, frame):
+            nonlocal timed_out
+            timed_out = True
             raise MoveTimeout()
 
         previous = signal.signal(signal.SIGALRM, _on_alarm)
-        signal.setitimer(signal.ITIMER_REAL, self.limit_s)
+        # Repeating interval (50 ms) so even a bare `except:` cannot silently
+        # eat a single-shot alarm and keep running indefinitely.
+        signal.setitimer(signal.ITIMER_REAL, self.limit_s, 0.05)
         try:
-            return self._cls.move(player, g)
+            result = self._cls.move(player, g)
+            if timed_out:
+                raise MoveTimeout()
+            return _sanitize_action(result)
         except MoveTimeout:
             self.timeouts += 1
+            raise RuntimeError("move timed out") from None
+        except SystemExit:
             raise
+        except BaseException as e:
+            if timed_out:
+                self.timeouts += 1
+                raise RuntimeError("move timed out") from None
+            raise RuntimeError(f"bot raised {type(e).__name__}: {e}") from None
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, previous)

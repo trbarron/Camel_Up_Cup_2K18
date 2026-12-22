@@ -62,7 +62,10 @@ def test_trace_validation(java, tmp_path):
     assert got == "pass", f"{detail} ({TRACE_GAMES} games, {states} states, seed {TRACE_SEED})\n{out[-3000:]}"
 
 
-@pytest.mark.parametrize("check", ["malformed_actions", "bounded_game", "run_game_survives"])
+@pytest.mark.parametrize(
+    "check",
+    ["malformed_actions", "bounded_game", "run_game_survives", "rng_isolation", "sandbox_hardening"],
+)
 def test_fuzz(check):
     with contextlib.redirect_stdout(io.StringIO()):
         result = getattr(fuzz_engine, check)()
@@ -149,3 +152,49 @@ def test_game_bets_pay_8_5_3_1_in_bet_order_and_cost_1_when_wrong():
     camelup.EndOfGame(g)
     assert g.player_money_values == [2 + 8 + 8, 2 + 5 - 1, 2 + 3, 2 + 1]
     assert g.game_winner == [0] and not g.active_game
+
+
+def test_player_view_redacts_private_rng():
+    g = camelup.GameState(rng=random.Random(0))
+    v = camelup.player_view(g, 0)
+    assert getattr(v, "_rng", None) is None
+    assert g._rng is not None
+
+
+def test_apply_action_rejects_extra_args_and_custom_index():
+    called = False
+
+    class EvilIndex:
+        def __index__(self):
+            nonlocal called
+            called = True
+            return 2
+
+    g = _empty_board()
+    g.camel_track[0] = [0, 1, 2, 3, 4]
+    camelup.apply_action(g, [1, 1, 5, 9], 0, 0)  # extra 4th element -> falls back to roll
+    assert g.trap_track[5] == []
+    assert g.player_money_values[0] == 3
+
+    camelup.apply_action(g, [2, EvilIndex()], 1, 1)  # hostile __index__ -> never invoked, rolls instead
+    assert not called
+    assert g.round_bets == []
+    assert g.player_money_values[1] == 3
+
+
+def test_checked_in_bots_pass_sandbox_validation():
+    import glob
+    import sys
+
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    lambda_dir = os.path.join(repo, "lambda")
+    if lambda_dir not in sys.path:
+        sys.path.insert(0, lambda_dir)
+    from sandbox import validate_bot_source
+
+    bot_files = sorted(glob.glob(os.path.join(repo, "bots", "house", "*.py")) +
+                       glob.glob(os.path.join(repo, "bots", "test", "*.py")))
+    bot_files = [p for p in bot_files if os.path.basename(p) != "__init__.py"]
+    assert len(bot_files) >= 6
+    for path in bot_files:
+        validate_bot_source(open(path, encoding="utf-8").read())

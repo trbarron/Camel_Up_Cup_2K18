@@ -14,3 +14,5 @@ mutant:*                fail   # every seeded spec bug must be killed
 fuzz:malformed_actions  pass
 fuzz:bounded_game       pass
 fuzz:run_game_survives  pass
+fuzz:rng_isolation      pass
+fuzz:sandbox_hardening  pass
