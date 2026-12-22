@@ -165,6 +165,12 @@ If your bot crashes or returns an invalid action, your turn becomes a dice roll 
 
 ## Running
 
+- [Bot submission playbook](docs/submission-playbook.md) — repeatable operator
+  procedure for intake, isolated testing, 200k-game runs, publishing, and queue
+  cleanup.
+- [Site data contract](docs/site-data-contract.md) — cross-repo schemas and
+  handoff invariants between this runner and `tylerbarron.com`.
+
 ### Basic runner
 
 ```bash
