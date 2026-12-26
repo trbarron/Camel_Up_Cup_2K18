@@ -14,7 +14,7 @@ import json
 import math
 import sys
 
-ALLOWED_TOP = {"updated", "totalGames", "lastSubmission", "bots"}
+ALLOWED_TOP = {"updated", "totalGames", "lastSubmission", "bots", "headToHead"}
 REQUIRED_TOP = {"updated", "totalGames", "bots"}
 
 ALLOWED_LAST_SUB = {"id", "botName", "author"}
@@ -28,6 +28,8 @@ ALLOWED_BOT = {
     "builtin",
     "submitted",
     "elo",
+    "eloLow",
+    "eloHigh",
     "wins",
     "games",
     "winPct",
@@ -36,6 +38,7 @@ ALLOWED_BOT = {
     "maxMoveMs",
     "actions",
 }
+HEAD_TO_HEAD = {"bot", "opponent", "games", "aheadPct"}
 REQUIRED_BOT = {
     "name",
     "author",
@@ -152,8 +155,12 @@ def validate_leaderboard(board):
             if not _is_iso_timestamp(bot["submitted"]):
                 errors.append(f"{label}.submitted must be ISO-8601 or null, got {bot['submitted']!r}")
 
-        if "elo" in bot and bot["elo"] is not None and not _is_finite_number(bot["elo"]):
-            errors.append(f"{label}.elo must be a finite number or null, got {bot['elo']!r}")
+        for elo_field in ("elo", "eloLow", "eloHigh"):
+            if bot.get(elo_field) is not None and not _is_finite_number(bot[elo_field]):
+                errors.append(f"{label}.{elo_field} must be a finite number or null, got {bot[elo_field]!r}")
+        elos = [bot.get(k) for k in ("eloLow", "elo", "eloHigh")]
+        if all(_is_finite_number(e) for e in elos) and elos != sorted(elos):
+            errors.append(f"{label}: elo must lie between eloLow and eloHigh, got {elos}")
 
         if "games" in bot and (not _is_int(bot["games"]) or bot["games"] < 0):
             errors.append(f"{label}.games must be a non-negative int, got {bot['games']!r}")
@@ -171,6 +178,32 @@ def validate_leaderboard(board):
                     if not isinstance(k, str) or not _is_finite_number(v):
                         errors.append(f"{label}.actions[{k!r}] must map string -> finite number")
 
+    if "headToHead" in board:
+        errors.extend(_check_head_to_head(board["headToHead"], seen_names))
+
+    return errors
+
+
+def _check_head_to_head(pairs, names):
+    if not isinstance(pairs, list):
+        return ["'headToHead' must be a list"]
+    errors, seen = [], set()
+    for i, pair in enumerate(pairs):
+        label = f"headToHead[{i}]"
+        if not isinstance(pair, dict) or pair.keys() != HEAD_TO_HEAD:
+            errors.append(f"{label} must be an object with exactly the keys {sorted(HEAD_TO_HEAD)}")
+            continue
+        bots = (pair["bot"], pair["opponent"])
+        if not all(isinstance(b, str) and b in names for b in bots) or bots[0] == bots[1]:
+            errors.append(f"{label} must name two different bots on the board, got {bots!r}")
+            continue
+        if frozenset(bots) in seen:
+            errors.append(f"{label}: duplicate pair {bots!r}")
+        seen.add(frozenset(bots))
+        if not _is_int(pair["games"]) or pair["games"] < 1:
+            errors.append(f"{label}.games must be a positive int, got {pair['games']!r}")
+        if not _is_finite_number(pair["aheadPct"]) or not 0 <= pair["aheadPct"] <= 100:
+            errors.append(f"{label}.aheadPct must be 0-100, got {pair['aheadPct']!r}")
     return errors
 
 
