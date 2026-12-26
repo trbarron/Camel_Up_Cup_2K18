@@ -195,13 +195,15 @@ def _build_leaderboard(agg, total_games, authors, submission=None, glog=None,
 
 def _load_roster(storage):
     """
-    Returns (bots, names, authors, submitted, timed_wrappers). Built-ins run
-    unwrapped; every bot that arrived as an upload runs behind a per-move
-    timer. `submitted` maps upload names to their accepted timestamp.
+    Returns (bots, names, authors, submitted, timed_wrappers). Every bot,
+    built-in or uploaded, runs behind a per-move timer, so a looping bot
+    can't stall a run. `submitted` maps upload names to their accepted
+    timestamp.
     """
     bots, names, authors, submitted, wrappers = [], [], {}, {}, {}
     for name in HOUSE_ROSTER:
-        bots.append(BOT_REGISTRY[name])
+        wrappers[name] = TimedBot(BOT_REGISTRY[name], MOVE_LIMIT_S)
+        bots.append(wrappers[name])
         names.append(name)
     for name, code, meta in storage.load_accepted_bots():
         if name in RESERVED_NAMES:

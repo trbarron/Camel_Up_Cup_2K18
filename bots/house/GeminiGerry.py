@@ -19,11 +19,11 @@ def simulate_round(g):
         c = random.choice(available)
         sim_move_camel(g, c)
         
-        # Check game end
-        if len(g.camel_track) > 16:
-             if len(g.camel_track[16]) + len(g.camel_track[17]) + len(g.camel_track[18]) > 0:
-                g.active_game = False
-                return get_leader(g.camel_track)
+        # Check game end: every square from the finish line on counts. A +1
+        # trap can push a camel to 19, past a check of 16-18 only.
+        if any(g.camel_track[16:]):
+            g.active_game = False
+            return get_leader(g.camel_track)
     return get_leader(g.camel_track)
 
 def sim_move_camel(g, camel_index):

@@ -19,6 +19,7 @@ import io
 import os
 import random
 import shutil
+import sys
 
 import pytest
 
@@ -198,3 +199,34 @@ def test_checked_in_bots_pass_sandbox_validation():
     assert len(bot_files) >= 6
     for path in bot_files:
         validate_bot_source(open(path, encoding="utf-8").read())
+
+
+def _load_handler():
+    lambda_dir = os.path.join(os.path.dirname(VERIFY), "lambda")
+    if lambda_dir not in sys.path:
+        sys.path.insert(0, lambda_dir)
+    import handler
+    return handler
+
+
+def test_gemini_gerry_finishes_when_a_camel_jumps_past_square_18():
+    from bots.house.GeminiGerry import simulate_round
+
+    g = camelup.GameState()
+    g.camel_track = [[] for _ in range(29)]
+    g.camel_track[19] = [0]
+    g.camel_track[0] = [1, 2, 3, 4]
+    simulate_round(g)
+    assert not g.active_game
+
+
+def test_cup_roster_times_every_house_bot():
+    handler = _load_handler()
+
+    class NoUploads:
+        def load_accepted_bots(self):
+            return []
+
+    bots, names, _, _, wrappers = handler._load_roster(NoUploads())
+    assert set(wrappers) == set(names) == set(handler.HOUSE_ROSTER)
+    assert all(wrappers[n] is b for n, b in zip(names, bots))

@@ -121,17 +121,23 @@ def init_stats(names):
 
 # ── Game execution ─────────────────────────────────────────────────────────────
 
-def run_game(bots, names, stats, seat_stats, profile_name=None, game_log=None, rng=None):
+def run_game(bots, names, stats, seat_stats, profile_name=None, game_log=None, rng=None, fixed_seats=False):
     """
     Play one complete game. Updates `stats` and `seat_stats` in place.
     Returns (list[winner_name], num_turns). If `game_log` is a list, appends
     [[name, coins] x4 seats] for rating systems that need full results.
     Uses a private RNG so bots calling random.seed() cannot influence seating
-    or dice rolls.
+    or dice rolls. With fixed_seats, `bots` is a table of four in seat order.
     """
     game_rng = rng if rng is not None else random.Random()
     n = len(bots)
-    idx        = game_rng.sample(range(n), 4) if n >= 4 else [game_rng.randrange(n) for _ in range(4)]
+    if fixed_seats:
+        assert n == 4
+        idx = range(4)
+    elif n >= 4:
+        idx = game_rng.sample(range(n), 4)
+    else:
+        idx = [game_rng.randrange(n) for _ in range(4)]
     game_bots  = [bots[i]  for i in idx]
     game_names = [names[i] for i in idx]
 
@@ -152,6 +158,7 @@ def run_game(bots, names, stats, seat_stats, profile_name=None, game_log=None, r
             try:
                 result = bot.move(seat, g_snap)
             except Exception:
+                stats[name]["errors"] = stats[name].get("errors", 0) + 1
                 result = [0]
             ms     = (time.perf_counter() - t0) * 1000
             pr.disable()
@@ -165,6 +172,7 @@ def run_game(bots, names, stats, seat_stats, profile_name=None, game_log=None, r
             try:
                 result = bot.move(seat, g_snap)
             except Exception:
+                stats[name]["errors"] = stats[name].get("errors", 0) + 1
                 result = [0]
             ms     = (time.perf_counter() - t0) * 1000
 
