@@ -161,6 +161,7 @@ Matches `tylerbarron-dot-com/docs/api/data/camel-up-cup-leaderboard.schema.json`
 | `totalGames` | `integer` | yes | Total games in the tournament (e.g. `200000`) |
 | `lastSubmission` | `object` | no | Newest bot in the tournament: `{ id: string, botName: string, author: string \| null }` (all three required when present; no extra keys) |
 | `bots` | `CuLeaderboardBot[]` | yes | Array of standings rows |
+| `headToHead` | `CuHeadToHead[]` | no | One entry per pair of bots, for the Head to head table; the FE hides the table without it |
 
 #### Bot entry fields (`CuLeaderboardBot`)
 
@@ -174,6 +175,7 @@ Matches `tylerbarron-dot-com/docs/api/data/camel-up-cup-leaderboard.schema.json`
 | `builtin` | `boolean` | yes | `true` for house bots, `false` for uploaded bots |
 | `submitted` | `string \| null` | no | ISO-8601 UTC submission timestamp; `null` for house bots |
 | `elo` | `number \| null` | no | Batch winner-take-all Bradley-Terry Elo (anchored at 1500), or `null` if unrated |
+| `eloLow`, `eloHigh` | `number \| null` | no | 95% range for `elo`, for the Rating ranges chart; the FE hides the chart without them |
 | `wins` | `number` | yes | Total wins (may be fractional when games tie) |
 | `games` | `integer` | yes | Whole number of games played |
 | `winPct` | `number` | yes | `0`–`100` percentage (e.g. `30.0`, rendered as `30.0%`) |
@@ -181,6 +183,16 @@ Matches `tylerbarron-dot-com/docs/api/data/camel-up-cup-leaderboard.schema.json`
 | `avgMoveMs` | `number` | yes | Average move latency in ms |
 | `maxMoveMs` | `number` | yes | Maximum move latency in ms |
 | `actions` | `Record<string, number>` | yes | Action-type percentage map (`roll`, `trap`, `round_bet`, `game_win`, `game_lose`, etc.) |
+
+#### Head-to-head fields (`CuHeadToHead`)
+
+List each pair once, in either order. Leave out pairs with too few recorded games.
+
+| Field | Type | Required | Description |
+| --- | --- | :---: | --- |
+| `bot`, `opponent` | `string` | yes | Two different `bots[].name` values |
+| `games` | `integer` | yes | Recorded games with both bots at the table |
+| `aheadPct` | `number` | yes | `0`–`100`: share of those games `bot` finished with more coins; ties count half |
 
 ---
 
