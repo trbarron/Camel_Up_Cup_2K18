@@ -90,7 +90,7 @@ real-engine traces (full size):
   enumerate the round winner exactly; Monte Carlo is not needed.
 - **Hidden information is narrow.** The only hidden state is which camel
   each opponent's game bet is on. The player, the order, and the timing are
-  public. That is the inference DESIGN.md §1 relies on.
+  public.
 - **Ladder order matters.** Every payout depends on how many correct bets
   came before yours. That makes betting a race, which rewards betting
   early.
