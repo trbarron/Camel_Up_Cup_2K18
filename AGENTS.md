@@ -14,8 +14,8 @@
 
 1. **Keep private data out of git.** Never commit submitted bot source code,
    `bots/contenders/`, `lab/`, private run logs, raw game artifacts, personal
-   hostnames/paths, RNG seed formulas, or notes about unreleased competitors'
-   implementations.
+   hostnames/paths, RNG seed formulas, strategy and experiment notes, or notes
+   about unreleased competitors' implementations.
 2. **Validate before publishing.** The published `leaderboard.json` is public,
    so it may hold only fields the page shows. Make it with
    `scripts/validate_leaderboard.py --public full.json leaderboard.json`, which
