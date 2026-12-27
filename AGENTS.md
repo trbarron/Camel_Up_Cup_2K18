@@ -16,9 +16,10 @@
    `bots/contenders/`, `lab/`, private run logs, raw game artifacts, personal
    hostnames/paths, RNG seed formulas, or notes about unreleased competitors'
    implementations.
-2. **Validate before publishing.** Strip any local-only metadata (e.g.
-   `localRun`) from candidate `leaderboard.json` files and run
-   `scripts/validate_leaderboard.py` before uploading to S3.
+2. **Validate before publishing.** The published `leaderboard.json` is public,
+   so it may hold only fields the page shows. Make it with
+   `scripts/validate_leaderboard.py --public full.json leaderboard.json`, which
+   strips everything else (e.g. `localRun`, `actions`) and validates the result.
 3. **Preserve submission timestamps.** Copy `botName` and `submitted` verbatim
    from the site's pending queue into `leaderboard.json` so the frontend
    reconciles `pending calculation` rows cleanly.

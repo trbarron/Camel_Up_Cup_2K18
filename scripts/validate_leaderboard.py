@@ -5,7 +5,9 @@ Validate a candidate leaderboard.json against the tylerbarron.com data contract
 
 Usage:
     python3 scripts/validate_leaderboard.py path/to/leaderboard.json
+    python3 scripts/validate_leaderboard.py --public full.json leaderboard.json
 
+The second form keeps only the fields the page shows, checks that, and writes it.
 Exit code 0 if valid; 1 with a list of contract violations otherwise.
 """
 
@@ -14,10 +16,9 @@ import json
 import math
 import sys
 
-ALLOWED_TOP = {"updated", "totalGames", "lastSubmission", "bots", "headToHead"}
+# The published file is public: these are the fields the page shows, and nothing else.
+ALLOWED_TOP = {"updated", "totalGames", "bots", "headToHead"}
 REQUIRED_TOP = {"updated", "totalGames", "bots"}
-
-ALLOWED_LAST_SUB = {"id", "botName", "author"}
 
 ALLOWED_BOT = {
     "name",
@@ -28,15 +29,11 @@ ALLOWED_BOT = {
     "builtin",
     "submitted",
     "elo",
-    "eloLow",
-    "eloHigh",
     "wins",
     "games",
     "winPct",
     "avgCoins",
-    "avgMoveMs",
     "maxMoveMs",
-    "actions",
 }
 HEAD_TO_HEAD = {"bot", "opponent", "games", "aheadPct"}
 REQUIRED_BOT = {
@@ -47,9 +44,7 @@ REQUIRED_BOT = {
     "games",
     "winPct",
     "avgCoins",
-    "avgMoveMs",
     "maxMoveMs",
-    "actions",
 }
 
 
@@ -69,6 +64,13 @@ def _is_iso_timestamp(value):
         return True
     except ValueError:
         return False
+
+
+def public_board(board):
+    """A copy of a runner's board with only the fields the page shows."""
+    public = {k: v for k, v in board.items() if k in ALLOWED_TOP}
+    public["bots"] = [{k: v for k, v in bot.items() if k in ALLOWED_BOT} for bot in board["bots"]]
+    return public
 
 
 def validate_leaderboard(board):
@@ -92,24 +94,6 @@ def validate_leaderboard(board):
 
     if "totalGames" in board and (not _is_int(board["totalGames"]) or board["totalGames"] < 0):
         errors.append(f"'totalGames' must be a non-negative int, got {board['totalGames']!r}")
-
-    if "lastSubmission" in board:
-        ls = board["lastSubmission"]
-        if not isinstance(ls, dict):
-            errors.append("'lastSubmission' must be an object")
-        else:
-            missing_ls = ALLOWED_LAST_SUB - ls.keys()
-            extra_ls = ls.keys() - ALLOWED_LAST_SUB
-            if missing_ls:
-                errors.append(f"lastSubmission missing keys: {sorted(missing_ls)}")
-            if extra_ls:
-                errors.append(f"lastSubmission unexpected keys: {sorted(extra_ls)}")
-            if "id" in ls and not isinstance(ls["id"], str):
-                errors.append("lastSubmission.id must be a string")
-            if "botName" in ls and not isinstance(ls["botName"], str):
-                errors.append("lastSubmission.botName must be a string")
-            if "author" in ls and ls["author"] is not None and not isinstance(ls["author"], str):
-                errors.append("lastSubmission.author must be a string or null")
 
     bots = board.get("bots")
     if not isinstance(bots, list):
@@ -155,28 +139,15 @@ def validate_leaderboard(board):
             if not _is_iso_timestamp(bot["submitted"]):
                 errors.append(f"{label}.submitted must be ISO-8601 or null, got {bot['submitted']!r}")
 
-        for elo_field in ("elo", "eloLow", "eloHigh"):
-            if bot.get(elo_field) is not None and not _is_finite_number(bot[elo_field]):
-                errors.append(f"{label}.{elo_field} must be a finite number or null, got {bot[elo_field]!r}")
-        elos = [bot.get(k) for k in ("eloLow", "elo", "eloHigh")]
-        if all(_is_finite_number(e) for e in elos) and elos != sorted(elos):
-            errors.append(f"{label}: elo must lie between eloLow and eloHigh, got {elos}")
+        if bot.get("elo") is not None and not _is_finite_number(bot["elo"]):
+            errors.append(f"{label}.elo must be a finite number or null, got {bot['elo']!r}")
 
         if "games" in bot and (not _is_int(bot["games"]) or bot["games"] < 0):
             errors.append(f"{label}.games must be a non-negative int, got {bot['games']!r}")
 
-        for num_field in ("wins", "winPct", "avgCoins", "avgMoveMs", "maxMoveMs"):
+        for num_field in ("wins", "winPct", "avgCoins", "maxMoveMs"):
             if num_field in bot and not _is_finite_number(bot[num_field]):
                 errors.append(f"{label}.{num_field} must be a finite number, got {bot[num_field]!r}")
-
-        if "actions" in bot:
-            actions = bot["actions"]
-            if not isinstance(actions, dict):
-                errors.append(f"{label}.actions must be an object")
-            else:
-                for k, v in actions.items():
-                    if not isinstance(k, str) or not _is_finite_number(v):
-                        errors.append(f"{label}.actions[{k!r}] must map string -> finite number")
 
     if "headToHead" in board:
         errors.extend(_check_head_to_head(board["headToHead"], seen_names))
@@ -208,17 +179,20 @@ def _check_head_to_head(pairs, names):
 
 
 def main(argv):
-    if len(argv) != 2:
-        print(f"usage: {argv[0]} path/to/leaderboard.json", file=sys.stderr)
+    make_public = len(argv) == 4 and argv[1] == "--public"
+    if len(argv) != 2 and not make_public:
+        print(f"usage: {argv[0]} [--public full.json] leaderboard.json", file=sys.stderr)
         return 2
 
     try:
-        with open(argv[1], encoding="utf-8") as f:
+        with open(argv[2] if make_public else argv[1], encoding="utf-8") as f:
             board = json.load(f)
     except (OSError, json.JSONDecodeError) as e:
         print(f"FAIL: could not read JSON ({e})", file=sys.stderr)
         return 1
 
+    if make_public:
+        board = public_board(board)
     errors = validate_leaderboard(board)
     if errors:
         print(f"FAIL: {len(errors)} contract violation(s):", file=sys.stderr)
@@ -226,6 +200,9 @@ def main(argv):
             print(f"  - {err}", file=sys.stderr)
         return 1
 
+    if make_public:
+        with open(argv[3], "w", encoding="utf-8") as f:
+            json.dump(board, f)
     print(f"OK: {len(board['bots'])} bots, {board['totalGames']} games")
     return 0
 
