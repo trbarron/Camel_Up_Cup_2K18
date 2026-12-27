@@ -97,11 +97,6 @@ Matches `tylerbarron-dot-com/docs/api/data/camel-up-cup-leaderboard.schema.json`
 {
   "updated": "2026-12-23T18:00:00+00:00",
   "totalGames": 200000,
-  "lastSubmission": {
-    "id": "sub-00000000-0000-4000-8000-000000000001",
-    "botName": "ExampleBot",
-    "author": "PlayerName"
-  },
   "bots": [
     {
       "name": "tb-FabelFelix",
@@ -116,15 +111,7 @@ Matches `tylerbarron-dot-com/docs/api/data/camel-up-cup-leaderboard.schema.json`
       "games": 53333,
       "winPct": 27.8,
       "avgCoins": 24.6,
-      "avgMoveMs": 12.4,
-      "maxMoveMs": 184.2,
-      "actions": {
-        "game_lose": 4.2,
-        "game_win": 6.8,
-        "roll": 28.5,
-        "round_bet": 51.3,
-        "trap": 9.2
-      }
+      "maxMoveMs": 184.2
     },
     {
       "name": "ExampleBot",
@@ -139,15 +126,7 @@ Matches `tylerbarron-dot-com/docs/api/data/camel-up-cup-leaderboard.schema.json`
       "games": 53333,
       "winPct": 30.0,
       "avgCoins": 26.2,
-      "avgMoveMs": 45.0,
-      "maxMoveMs": 850.0,
-      "actions": {
-        "game_lose": 4.0,
-        "game_win": 7.0,
-        "roll": 26.0,
-        "round_bet": 53.0,
-        "trap": 10.0
-      }
+      "maxMoveMs": 850.0
     }
   ]
 }
@@ -159,7 +138,6 @@ Matches `tylerbarron-dot-com/docs/api/data/camel-up-cup-leaderboard.schema.json`
 | --- | --- | :---: | --- |
 | `updated` | `string` | yes | ISO-8601 UTC timestamp when the board was generated |
 | `totalGames` | `integer` | yes | Total games in the tournament (e.g. `200000`) |
-| `lastSubmission` | `object` | no | Newest bot in the tournament: `{ id: string, botName: string, author: string \| null }` (all three required when present; no extra keys) |
 | `bots` | `CuLeaderboardBot[]` | yes | Array of standings rows |
 | `headToHead` | `CuHeadToHead[]` | no | One entry per pair of bots, for the Head to head table; the FE hides the table without it |
 
@@ -175,14 +153,11 @@ Matches `tylerbarron-dot-com/docs/api/data/camel-up-cup-leaderboard.schema.json`
 | `builtin` | `boolean` | yes | `true` for house bots, `false` for uploaded bots |
 | `submitted` | `string \| null` | no | ISO-8601 UTC submission timestamp; `null` for house bots |
 | `elo` | `number \| null` | no | Batch winner-take-all Bradley-Terry Elo (anchored at 1500), or `null` if unrated |
-| `eloLow`, `eloHigh` | `number \| null` | no | 95% range for `elo`, for the Rating ranges chart; the FE hides the chart without them |
 | `wins` | `number` | yes | Total wins (may be fractional when games tie) |
 | `games` | `integer` | yes | Whole number of games played |
 | `winPct` | `number` | yes | `0`–`100` percentage (e.g. `30.0`, rendered as `30.0%`) |
 | `avgCoins` | `number` | yes | Average final coins per game |
-| `avgMoveMs` | `number` | yes | Average move latency in ms |
 | `maxMoveMs` | `number` | yes | Maximum move latency in ms |
-| `actions` | `Record<string, number>` | yes | Action-type percentage map (`roll`, `trap`, `round_bet`, `game_win`, `game_lose`, etc.) |
 
 #### Head-to-head fields (`CuHeadToHead`)
 
@@ -200,10 +175,12 @@ List each pair once, in either order. Leave out pairs with too few recorded game
 
 1. **No extra keys in the published `leaderboard.json`:**
    - The generated JSON Schema (`camel-up-cup-leaderboard.schema.json`) sets
-     `"additionalProperties": false` on `CuLeaderboard`, `lastSubmission`, and
-     `CuLeaderboardBot`.
-   - Strip any local-only runner metadata (e.g. `localRun`) before uploading to
-     S3; keep full run diagnostics in local `complete.json`.
+     `"additionalProperties": false` on `CuLeaderboard` and `CuLeaderboardBot`.
+   - The file is public and can be downloaded whole, so publish only what the
+     page shows. The runner's own board holds more (move-type percentages,
+     average move time, rating ranges, `localRun`): make the public copy with
+     `scripts/validate_leaderboard.py --public full.json leaderboard.json` and
+     keep the full one private.
 2. **Exact `(name, submitted)` pairing for pending reconciliation:**
    - The FE hides a pending entry once `leaderboard.json` contains a bot with
      matching `name === PendingSubmission.botName` and matching `submitted`
@@ -230,7 +207,7 @@ List each pair once, in either order. Leave out pairs with too few recorded game
 Before uploading a candidate `leaderboard.json` to S3:
 
 ```bash
-python3 scripts/validate_leaderboard.py /path/to/leaderboard.json
+python3 scripts/validate_leaderboard.py --public /path/to/full.json /path/to/leaderboard.json
 ```
 
 After uploading to S3 and waiting ~30s for CloudFront, run in the website repo:

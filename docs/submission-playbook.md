@@ -140,7 +140,8 @@ If another submission arrives while a Cup run is already in progress:
   percentages cover only newly played games in the current run when the prior
   checkpoint stored whole-run aggregates rather than per-game move stats. Keep
   telemetry coverage notes in local run artifacts (`complete.json`), **not** in
-  the published CDN `leaderboard.json`.
+  the published CDN `leaderboard.json`. `avgMoveMs` and `actions` are private:
+  they describe how a bot plays and the page doesn't show them.
 - **FE pending-bot handoff:** Copy each submission's exact `botName` and
   `submitted` ISO-8601 UTC timestamp from Redis `camelup:pending` into
   `leaderboard.json`. The website automatically hides pending rows once the
@@ -198,9 +199,10 @@ If another submission arrives while a Cup run is already in progress:
 - [ ] Confirm each new bot has `builtin: false` and the exact `name` and
       `submitted` timestamp from `camelup:pending`.
 - [ ] Strip any local-only metadata fields (such as `localRun`) from the
-      candidate `leaderboard.json` and validate it:
+      candidate `leaderboard.json`, and any field the page doesn't show, by
+      making the public copy (this also validates it):
       ```bash
-      python3 scripts/validate_leaderboard.py /path/to/leaderboard.json
+      python3 scripts/validate_leaderboard.py --public /path/to/full.json /path/to/leaderboard.json
       ```
 - [ ] Upload to S3 key `images/camel-up/leaderboard.json` with
       `Content-Type: application/json` and `Cache-Control: public,max-age=30`.
