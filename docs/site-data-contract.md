@@ -4,7 +4,7 @@ Cross-repository data contract and handoff invariants between the tournament
 runner in `Camel_Up_Cup_2K18` and the website in `tylerbarron-dot-com`.
 
 > **Authoritative source of truth:** The Zod schemas in
-> `tylerbarron-dot-com/app/contracts/camelUpCup.ts`, which generate:
+> `tylerbarron-dot-com/app/contracts/camel-up-cup.ts`, which generate:
 > - `tylerbarron-dot-com/docs/api/data/camel-up-cup-leaderboard.schema.json` (JSON Schema 2020-12)
 > - `tylerbarron-dot-com/docs/api.md`
 > - `tylerbarron-dot-com/docs/api/openapi.json`
@@ -17,7 +17,7 @@ runner in `Camel_Up_Cup_2K18` and the website in `tylerbarron-dot-com`.
 ## 1. Inbound Contract: Pending Queue (`FE → Runner`)
 
 **Store:** Redis hash `camelup:pending` (no expiry; max 25 entries).  
-**Producer:** `POST /api/camelUpCup/submit` in `tylerbarron-dot-com`.  
+**Producer:** `POST /api/camel-up-cup/submit` in `tylerbarron-dot-com`.  
 **Consumers:**
 - `npm run camel:queue` (`tylerbarron-dot-com/scripts/camel-queue.mjs`) — lists,
   pulls `.py` files, and deletes played IDs (`done`).
@@ -58,7 +58,7 @@ Each hash key is the submission `id`, and its value is JSON:
 3. **Namespace isolation:** Load each submission in its own namespace and key
    standings by `botName`, not by Python class name.
 4. **Allowed imports parity:** Keep `lambda/sandbox.py` (`ALLOWED_IMPORTS`) and
-   `tylerbarron-dot-com/app/utils/camelUpCup/validation.server.ts`
+   `tylerbarron-dot-com/app/features/camel-up-cup/server/validation.server.ts`
    (`ALLOWED_IMPORTS`) aligned on the same 22 modules:
    `array`, `bisect`, `camelup`, `collections`, `copy`, `dataclasses`,
    `decimal`, `enum`, `fractions`, `functools`, `hashlib`, `heapq`,

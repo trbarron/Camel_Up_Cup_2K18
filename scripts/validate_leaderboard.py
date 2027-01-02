@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Validate a candidate leaderboard.json against the tylerbarron.com data contract
-(CuLeaderboard / CuLeaderboardBot in tylerbarron-dot-com/app/contracts/camelUpCup.ts).
+(CuLeaderboard / CuLeaderboardBot in tylerbarron-dot-com/app/contracts/camel-up-cup.ts).
 
 Usage:
     python3 scripts/validate_leaderboard.py path/to/leaderboard.json
