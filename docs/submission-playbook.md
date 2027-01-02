@@ -9,7 +9,7 @@ For the exact JSON schemas and cross-repo handoff requirements with
 ## End-to-End Flow
 
 1. **Submit (website):** A contributor uploads a `.py` file on
-   `tylerbarron.com/camel-up-cup` (`POST /api/camelUpCup/submit`). The site runs
+   `tylerbarron.com/camel-up-cup` (`POST /api/camel-up-cup/submit`). The site runs
    fast checks, queues the submission in Redis (`camelup:pending`), and sends a
    notification email. **The site never executes submitted code.**
 2. **Pending display (FE):** `/camel-up-cup` reads submission metadata from
